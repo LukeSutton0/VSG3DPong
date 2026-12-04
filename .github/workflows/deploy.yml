@@ -1,0 +1,65 @@
+# Deploys the game to the Raspberry Pi on every push to main.
+# Runs on a self-hosted runner on the Pi (label "pong-pi"); see README > "Auto-deploy".
+#
+# Only push and manual runs trigger this, never pull requests, and only when the repo
+# owner triggered it. Forks can't use it: the repository check stops it running anywhere else.
+name: Deploy to Pi
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - pong.html
+      - server/pong-api.js
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-pi
+  cancel-in-progress: false
+
+env:
+  WEB_FILE: /var/www/pong/index.html
+  API_FILE: /opt/pong-api/pong-api.js
+
+jobs:
+  deploy:
+    # Only the repo owner's own pushes / manual runs deploy
+    if: github.actor == github.repository_owner && github.repository == 'LukeSutton0/VSG3DPong'
+    runs-on: [self-hosted, pong-pi]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the files
+        run: node --check server/pong-api.js
+
+      - name: Copy the game
+        run: install -m 644 pong.html "$WEB_FILE"
+
+      - name: Copy the API server
+        id: api
+        run: |
+          if cmp -s server/pong-api.js "$API_FILE"; then
+            echo "API unchanged, no restart needed."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            install -m 644 server/pong-api.js "$API_FILE"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restart the API
+        if: steps.api.outputs.changed == 'true'
+        run: sudo -n /usr/bin/systemctl restart pong-api
+
+      - name: Check the API is up
+        run: |
+          for i in $(seq 1 10); do
+            if curl -fsS http://127.0.0.1:8091/api/games > /dev/null; then echo "API is up."; exit 0; fi
+            sleep 1
+          done
+          echo "API did not come back up:"; sudo -n /usr/bin/journalctl -u pong-api -n 30 --no-pager || true
+          exit 1
