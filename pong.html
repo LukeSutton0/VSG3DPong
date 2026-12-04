@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
 <style>
-  html, body { margin: 0; height: 100%; background: #8b0000; overflow: hidden; font-family: monospace; color: #dfe; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: monospace; color: #dfe; }
   canvas { display: block; touch-action: none; }
   body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
   body.playing canvas { cursor: none; }
@@ -1611,7 +1611,7 @@ function drawStars() {
 }
 
 function draw() {
-  ctx.fillStyle = '#8b0000'; ctx.fillRect(0, 0, W, H);   // background
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   drawStars();
   ctx.save();
   if (shake > 0) ctx.translate((Math.random() * 2 - 1) * shake, (Math.random() * 2 - 1) * shake);
