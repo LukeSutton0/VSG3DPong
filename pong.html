@@ -1,0 +1,1650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>VSG Pong</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: monospace; color: #dfe; }
+  canvas { display: block; touch-action: none; }
+  body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+  body.playing canvas { cursor: none; }
+  #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; justify-content: safe center; gap: 14px; background: rgba(0,0,0,0.6); overflow-y: auto; padding: 16px 0; box-sizing: border-box; }
+  /* Menu button shown in the corner during play on touchscreens (there's no Esc key) */
+  #bExit { display: none; position: fixed; top: 10px; left: 10px; min-width: 0; padding: 8px 12px; font-size: 12px; --c: #4cf; z-index: 5; }
+  body.playing.touch #bExit { display: block; }
+  #menu.hidden { display: none; }
+  /* Neon sci-fi title to match the tunnel */
+  h1 {
+    margin: 0 0 14px; font-family: 'Orbitron', monospace; font-weight: 900; font-size: 64px;
+    letter-spacing: 10px; font-style: italic; color: #e8fbff;
+    text-shadow: 0 0 6px #4cf, 0 0 16px #4cf, 0 0 36px #1a8cff, 0 0 70px #1a5cff;
+    animation: neonPulse 3s ease-in-out infinite;
+  }
+  h1 .accent { color: #fff; text-shadow: 0 0 6px #f5c, 0 0 16px #f5c, 0 0 36px #c3f, 0 0 70px #a0f; }
+  @keyframes neonPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.88; }
+    52% { opacity: 0.6; }
+    54% { opacity: 0.95; }
+  }
+  /* Neon buttons: each one sets --c (its glow colour) */
+  button, input {
+    --c: #4cf;
+    font-family: 'Orbitron', monospace; font-weight: 700; font-size: 15px; letter-spacing: 2px;
+    text-transform: uppercase; padding: 11px 20px; border-radius: 4px;
+    border: 2px solid var(--c); background: rgba(4, 14, 24, 0.85); color: #e8fbff;
+    text-shadow: 0 0 6px var(--c);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--c) 55%, transparent), inset 0 0 10px color-mix(in srgb, var(--c) 25%, transparent);
+    transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
+  }
+  button { cursor: pointer; min-width: 280px; }
+  button:hover {
+    background: color-mix(in srgb, var(--c) 16%, #040e18); transform: translateY(-1px) scale(1.03);
+    box-shadow: 0 0 18px var(--c), 0 0 40px color-mix(in srgb, var(--c) 45%, transparent), inset 0 0 14px color-mix(in srgb, var(--c) 40%, transparent);
+  }
+  button:active { transform: scale(0.98); }
+  input { width: 130px; text-align: center; letter-spacing: 6px; outline: none; }
+  input::placeholder { color: color-mix(in srgb, var(--c) 45%, transparent); text-shadow: none; }
+  input:focus { box-shadow: 0 0 18px var(--c), inset 0 0 14px color-mix(in srgb, var(--c) 40%, transparent); }
+  .row { display: flex; gap: 12px; }
+  .row button { min-width: 0; }
+  .diff[data-d=easy]   { --c: #3f8; }
+  .diff[data-d=medium] { --c: #4cf; }
+  .diff[data-d=hard]   { --c: #f93; }
+  #bDemon  { --c: #f33; color: #ffd0d0; }
+  #bRanked { --c: #f2c94c; color: #fff3cf; min-width: 380px; }
+  #bCustom { --c: #f5c; }
+  #bHost, #bJoin, #code { --c: #a6f; }
+  /* Section labels: small neon text between thin lines */
+  .label {
+    display: flex; align-items: center; gap: 12px; width: 420px; margin-top: 6px;
+    font-family: 'Orbitron', monospace; font-weight: 700; font-size: 12px; letter-spacing: 4px;
+    color: #9fdfff; text-shadow: 0 0 6px #4cf;
+  }
+  .label::before, .label::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, #4cf, transparent); }
+  #status { min-height: 30px; text-align: center; font-size: 14px; line-height: 1.6; max-width: 480px; color: #cfe; }
+  #status b { font-family: 'Orbitron', monospace; color: #4f8; font-size: 28px; letter-spacing: 8px; user-select: all; text-shadow: 0 0 10px #4f8; }
+  #custom { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: rgba(0,0,0,0.75); }
+  #custom.hidden { display: none; }
+  #custom h2 { margin: 0; font-family: 'Orbitron', monospace; font-weight: 900; font-style: italic; font-size: 34px; color: #e8fbff; letter-spacing: 6px; text-shadow: 0 0 6px #4cf, 0 0 18px #4cf, 0 0 40px #1a8cff; }
+  #custom .label { margin: 8px 0 0; }
+  .grid { display: grid; grid-template-columns: repeat(4, 130px); gap: 10px; }
+  .card {
+    border: 2px solid #1d3a4a; border-radius: 4px; background: rgba(4, 14, 24, 0.85); padding: 6px;
+    text-align: center; cursor: pointer; font-family: 'Orbitron', monospace; font-weight: 700;
+    font-size: 11px; letter-spacing: 1px; text-transform: uppercase; color: #8ab;
+    transition: transform 0.12s, box-shadow 0.12s, border-color 0.12s;
+  }
+  .card:hover { border-color: #4cf; box-shadow: 0 0 14px rgba(68,204,255,0.5); transform: translateY(-2px); }
+  .card.sel { border-color: #4f8; color: #e8fff0; text-shadow: 0 0 6px #4f8; box-shadow: 0 0 16px rgba(80,255,140,0.55), inset 0 0 12px rgba(80,255,140,0.2); }
+  .card canvas { display: block; margin: 0 auto 4px; }
+  #bBack { --c: #4cf; min-width: 220px; }
+  #howto {
+    font-size: 12px; color: #8fb8cc; text-align: center; line-height: 1.7; max-width: 560px;
+    border: 1px solid rgba(68,204,255,0.25); border-radius: 4px; padding: 10px 16px; margin-top: 6px;
+    background: rgba(4, 14, 24, 0.6); box-shadow: 0 0 12px rgba(68,204,255,0.12);
+  }
+  #howto b { color: #fc4; text-shadow: 0 0 6px #fc4; }
+  #custom { overflow-y: auto; justify-content: safe center; padding: 16px 0; box-sizing: border-box; }
+  .card canvas { width: 100%; max-width: 116px; height: auto; }
+  #rotateHint { display: none; font-size: 12px; color: #fc4; text-align: center; }
+  /* Phones and small screens */
+  @media (max-width: 720px), (max-height: 540px) {
+    h1 { font-size: 34px; letter-spacing: 5px; margin-bottom: 4px; }
+    #custom h2 { font-size: 24px; }
+    #menu, #custom { gap: 8px; }
+    button, input { font-size: 11px; letter-spacing: 1px; padding: 8px 12px; }
+    button { min-width: 210px; }
+    #bRanked { min-width: 260px; }
+    input { width: 100px; letter-spacing: 4px; }
+    .row { flex-wrap: wrap; justify-content: center; gap: 8px; }
+    .label { width: 280px; font-size: 10px; margin-top: 2px; }
+    .grid { grid-template-columns: repeat(4, 84px); gap: 6px; }
+    .card { font-size: 9px; padding: 4px; }
+    #howto { font-size: 10px; max-width: 92vw; padding: 6px 10px; }
+  }
+  @media (orientation: portrait) and (pointer: coarse) { #rotateHint { display: block; } }
+
+  /* Online menu extras */
+  #bBrowse { --c: #3f8; }
+  #bPublic { --c: #a6f; min-width: 150px; }
+  /* Full-screen pop-ups (name prompt, server browser) */
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; justify-content: safe center; gap: 12px; background: rgba(0,0,0,0.85); overflow-y: auto; padding: 16px 0; box-sizing: border-box; z-index: 10; }
+  .overlay.hidden { display: none; }
+  .overlay h2 { margin: 0; font-family: 'Orbitron', monospace; font-weight: 900; font-style: italic; font-size: 34px; color: #e8fbff; letter-spacing: 6px; text-shadow: 0 0 6px #4cf, 0 0 18px #4cf, 0 0 40px #1a8cff; }
+  .overlay .row button { min-width: 160px; }
+  .overlay .hint { font-size: 13px; color: #8fb8cc; text-align: center; min-height: 18px; max-width: 92vw; }
+  #nameIn { width: 280px; letter-spacing: 2px; text-transform: none; }
+  #srvList { width: min(580px, 92vw); display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow-y: auto; }
+  .srv { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid rgba(68,204,255,0.3); border-radius: 4px; background: rgba(4,14,24,0.85); }
+  .srv .nm { flex: 1; min-width: 0; font-family: 'Orbitron', monospace; font-weight: 700; font-size: 14px; color: #e8fbff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .srv .st { font-size: 12px; color: #4f8; white-space: nowrap; }
+  .srv.full .st { color: #f93; }
+  .srv button { min-width: 0; padding: 6px 16px; font-size: 12px; --c: #3f8; }
+  .srv button:disabled { opacity: 0.3; cursor: default; transform: none; }
+  /* In-game chat (online only) */
+  #chat { display: none; position: fixed; right: 16px; bottom: 34px; width: min(340px, 46vw); z-index: 5; }
+  body.playing.online #chat { display: block; }
+  #chatLog { max-height: 180px; overflow: hidden; pointer-events: none; font-size: 13px; line-height: 1.35; }
+  #chatLog div { padding: 2px 6px; margin-top: 2px; background: rgba(0,0,0,0.5); border-radius: 3px; overflow-wrap: anywhere; transition: opacity 1s; text-shadow: 0 0 3px #000; user-select: text; }
+  #chatLog div.old { opacity: 0; }
+  #chat.open #chatLog div { opacity: 1; }
+  #chat.open #chatLog { overflow-y: auto; pointer-events: auto; }
+  #chatLog .n { font-weight: bold; }
+  #chatLog .sys { color: #fc4; font-style: italic; }
+  #chatIn { display: none; width: 100%; box-sizing: border-box; margin-top: 4px; font-family: monospace; font-weight: normal; font-size: 13px; letter-spacing: 0; text-transform: none; text-align: left; padding: 6px 8px; }
+  #chat.open #chatIn { display: block; }
+  #bChat { display: none; position: fixed; top: 10px; left: 110px; min-width: 0; padding: 8px 12px; font-size: 12px; --c: #3f8; z-index: 5; }
+  body.playing.online.touch #bChat { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="custom" class="hidden">
+  <h2>CUSTOMIZE</h2>
+  <div class="label">PADDLE</div>
+  <div class="grid" id="padGrid"></div>
+  <div class="label">BALL</div>
+  <div class="grid" id="ballGrid"></div>
+  <button id="bBack" style="margin-top:12px">Back</button>
+</div>
+<button id="bExit">☰ Menu</button>
+<button id="bChat">💬 Chat</button>
+<div id="chat"><div id="chatLog"></div><input id="chatIn" maxlength="120" placeholder="Type a message · Enter: send · Esc: close" autocomplete="off" spellcheck="false"></div>
+<div id="nameBox" class="overlay hidden">
+  <h2>YOUR NAME</h2>
+  <div class="hint">This is what other players will see.</div>
+  <input id="nameIn" maxlength="16" placeholder="NAME" autocomplete="off" spellcheck="false">
+  <div class="row"><button id="bNameOk">Continue</button><button id="bNameCancel" style="--c:#f66">Cancel</button></div>
+</div>
+<div id="browser" class="overlay hidden">
+  <h2>SERVER BROWSER</h2>
+  <div class="hint" id="srvStatus"></div>
+  <div id="srvList"></div>
+  <div class="row"><button id="bSrvHost">Host a game</button><button id="bSrvBack">Back</button></div>
+</div>
+<div id="menu">
+  <h1><span class="accent">VSG</span> PONG</h1>
+  <div class="label">PLAY VS CPU</div>
+  <div class="row">
+    <button class="diff" data-d="easy">Easy</button>
+    <button class="diff" data-d="medium">Medium</button>
+    <button class="diff" data-d="hard">Hard</button>
+    <button class="diff" data-d="demon" id="bDemon">😈 Demon</button>
+  </div>
+  <button class="diff" data-d="ranked" id="bRanked">🏆 Ranked</button>
+  <button id="bCustom">🎨 Customize</button>
+  <div class="label">ONLINE</div>
+  <button id="bBrowse">🌐 Server browser</button>
+  <div class="row"><button id="bHost">Host online game</button><button id="bPublic">🌐 Public</button></div>
+  <div class="row"><input id="code" placeholder="CODE" maxlength="5"><button id="bJoin">Join friend</button></div>
+  <div id="status"></div>
+  <div id="rotateHint">📱 Turn your phone sideways for the best view</div>
+  <div id="howto">
+    Hit the ball through a floating <b>?</b> box to win a power-up. Right-click, press E, or double-tap to use it.<br>
+    🚀 Rocket: your next hit is super fast · 🤏 Shrink: their paddle shrinks<br>
+    💪 Grow: your paddle grows<br>
+    🛡️ Shield: saves you from one miss · 🌑 Blackout: blinds them for a few seconds
+  </div>
+</div>
+<script>
+const cvs = document.getElementById('c'), ctx = cvs.getContext('2d');
+const menuEl = document.getElementById('menu'), statusEl = document.getElementById('status');
+const codeInput = document.getElementById('code');
+
+// Court in world units: x ∈ [-HX,HX], y ∈ [-HY,HY], z ∈ [0,D] (z=0 is you, z=D is the opponent)
+const HX = 1, HY = 0.75, D = 6, R = 0.07;
+const PWH = 0.28, PHH = 0.2;   // paddle half-width / half-height (normal size)
+const CAM = 1.0;               // camera distance behind your paddle
+const WIN = 7;
+const MAX_SPEED = 6.5;
+const LAG_GRACE = 0.05;        // extra hit margin for the online guest, to make up for lag
+
+// ---------- Power-ups ----------
+const ITEMS = {
+  rocket:   { icon: '🚀', name: 'ROCKET' },
+  shrink:   { icon: '🤏', name: 'SHRINK' },
+  grow:     { icon: '💪', name: 'GROW' },
+  shield:   { icon: '🛡️', name: 'SHIELD' },
+  blackout: { icon: '🌑', name: 'BLACKOUT' },
+};
+const ITEM_KEYS = Object.keys(ITEMS);
+const BOX_R = 0.12;            // item box radius
+const MAX_BOXES = 2;
+const ROULETTE = 1.0;          // seconds the item slot spins before landing
+// CPU difficulty.
+//   speed: how fast its paddle moves (grows a little as you score)
+//   spin: how hard it curves the ball; aimChance: how often it curves it away from you
+//   predict: 0..1, how much it works out where the ball will land (1 = exactly)
+//   aimShots: 0..1, chance it aims a return at the corner away from you
+//   hitHarder: return-speed multiplier; itemRush: how quickly it uses items
+//   blindSlow: its speed while blacked out; mistake: chance it misjudges a ball and misses
+const AI = {
+  easy:   { speed: 1.3, speedPerPt: 0.10, spin: 2.2, spinPerPt: 0.6,  aimChance: 0.65,
+            predict: 0, aimShots: 0, hitHarder: 1, itemRush: 1, blindSlow: 0.35, mistake: 0 },
+  medium: { speed: 1.5, speedPerPt: 0.12, spin: 2.8, spinPerPt: 0.75, aimChance: 0.8,
+            predict: 0, aimShots: 0, hitHarder: 1, itemRush: 1, blindSlow: 0.35, mistake: 0 },
+  hard:   { speed: 1.8, speedPerPt: 0.14, spin: 3.4, spinPerPt: 0.85, aimChance: 0.9,
+            predict: 0, aimShots: 0, hitHarder: 1, itemRush: 1, blindSlow: 0.35, mistake: 0 },
+  demon:  { speed: 5.5, speedPerPt: 0.2,  spin: 6.5, spinPerPt: 1.0,  aimChance: 1.0,
+            predict: 1, aimShots: 1, hitHarder: 1.3, itemRush: 4, blindSlow: 0.8, mistake: 0.15 },
+};
+let difficulty = 'medium';
+
+// ---------- Ranked (MMR) ----------
+// The CPU's skill slides smoothly between the fixed levels based on your MMR.
+const RANK_ANCHORS = [[600, 'easy'], [1000, 'medium'], [1400, 'hard'], [1900, 'demon']];
+const TIERS = [[0, 'Bronze', '#c87f4a'], [800, 'Silver', '#c0c8d0'], [1100, 'Gold', '#f2c94c'],
+               [1400, 'Platinum', '#6fe3d6'], [1700, 'Diamond', '#7fb2ff'], [2000, 'Demon', '#ff4d4d']];
+const MMR_KEY = 'pong3d-mmr', RANKED_LIVE_KEY = 'pong3d-ranked-live';
+let mmr = 1000, rankedAI = null, rankedResult = null;
+try { mmr = Math.max(100, Number(localStorage.getItem(MMR_KEY)) || 1000); } catch (e) {}
+const tierOf = m => TIERS.filter(t => m >= t[0]).pop();
+function saveMMR() { try { localStorage.setItem(MMR_KEY, String(mmr)); } catch (e) {} }
+function setLive(on) { try { on ? localStorage.setItem(RANKED_LIVE_KEY, '1') : localStorage.removeItem(RANKED_LIVE_KEY); } catch (e) {} }
+function isLive() { try { return localStorage.getItem(RANKED_LIVE_KEY) === '1'; } catch (e) { return false; } }
+
+function aiForMMR(m) {
+  const A = RANK_ANCHORS;
+  if (m <= A[0][0]) return { ...AI[A[0][1]] };
+  if (m >= A[A.length - 1][0]) return { ...AI[A[A.length - 1][1]] };
+  for (let i = 0; i < A.length - 1; i++) {
+    const [m0, k0] = A[i], [m1, k1] = A[i + 1];
+    if (m >= m0 && m <= m1) {
+      const t = (m - m0) / (m1 - m0), out = {};
+      for (const f in AI[k0]) out[f] = AI[k0][f] + (AI[k1][f] - AI[k0][f]) * t;
+      return out;
+    }
+  }
+}
+const curAI = () => (difficulty === 'ranked' && rankedAI ? rankedAI : AI[difficulty] || AI.medium);
+
+// Win or lose 20-35 MMR depending on how big the score gap was. Quitting counts as a loss.
+function applyRanked(won, myScore, theirScore) {
+  const oldTier = tierOf(mmr)[1];
+  const margin = Math.abs(myScore - theirScore) / WIN;
+  const delta = Math.round(20 + 15 * margin) * (won ? 1 : -1);
+  const before = mmr;
+  mmr = Math.max(100, mmr + delta);
+  saveMMR(); setLive(false);
+  const newTier = tierOf(mmr)[1];
+  rankedResult = { delta: mmr - before, mmr, tierChange: newTier !== oldTier ? (mmr > before ? 'up' : 'down') : null, tier: newTier };
+}
+function forfeitRanked() {
+  if (isLive()) applyRanked(false, 0, WIN);
+}
+forfeitRanked();   // a ranked match left unfinished (closed tab / reload) counts as a loss
+
+let aiErrX = 0, aiErrY = 0;   // the CPU's planned mistake for the current ball
+// Called whenever the ball is sent toward the CPU: with a small chance it commits to the
+// wrong spot (a paddle-width or so off) and misses.
+function rollAiMistake() {
+  const m = mode === 'cpu' ? (curAI().mistake || 0) : 0;
+  if (Math.random() < m) {
+    aiErrX = (Math.random() < 0.5 ? -1 : 1) * (PWH + R + 0.08 + Math.random() * 0.2);
+    aiErrY = (Math.random() * 2 - 1) * 0.1;
+  } else aiErrX = aiErrY = 0;
+}
+
+// Simulate the ball forward (spin + wall bounces) to find where it reaches an end of the
+// tunnel: the CPU's end (z = D) by default, or yours (z = 0) when it's coming toward you.
+function predictArrival(targetZ = D) {
+  let { x, y, z, vx, vy, vz, sx, sy } = ball;
+  const st = 1 / 120, fwd = vz > 0;
+  for (let t = 0; t < 4 && (fwd ? z < targetZ : z > targetZ); t += st) {
+    vx += sx * st; vy += sy * st;
+    sx *= Math.pow(0.75, st); sy *= Math.pow(0.75, st);
+    x += vx * st; y += vy * st; z += vz * st;
+    if (x - R < -HX) { x = -HX + R; vx = Math.abs(vx); sx = -sx * 0.6; }
+    if (x + R >  HX) { x =  HX - R; vx = -Math.abs(vx); sx = -sx * 0.6; }
+    if (y - R < -HY) { y = -HY + R; vy = Math.abs(vy); sy = -sy * 0.6; }
+    if (y + R >  HY) { y =  HY - R; vy = -Math.abs(vy); sy = -sy * 0.6; }
+  }
+  return [x, y];
+}
+const DUR = { stun: 1.3, shrink: 6, grow: 6, shield: 10, blackout: 3 };
+
+let W, H, cx, cy, F;
+function resize() {
+  W = cvs.width = innerWidth; H = cvs.height = innerHeight;
+  cx = W / 2; cy = H / 2;
+  F = Math.min((W / 2) / HX, (H / 2) / HY) * CAM * 0.92;
+}
+addEventListener('resize', resize); resize();
+
+function proj(x, y, z) {
+  const s = F / (z + CAM);
+  return [cx + x * s, cy - y * s, s];
+}
+
+// "me" is always the near paddle on this screen; "opp" is the far one.
+function newSide() {
+  return { x: 0, y: 0, vx: 0, vy: 0, score: 0,
+           item: null, roul: 0, useT: 0, rocket: false, stun: 0, shrink: 0, grow: 0, shield: 0, blind: 0 };
+}
+const me = newSide(), opp = newSide();
+function clearPowers(p) { Object.assign(p, { item: null, roul: 0, useT: 0, rocket: false, stun: 0, shrink: 0, grow: 0, shield: 0, blind: 0 }); }
+function sizeOf(p) {
+  const s = (p.grow > 0 ? 1.5 : 1) * (p.shrink > 0 ? 0.55 : 1);
+  return [PWH * s, PHH * s];
+}
+
+const ball = { x: 0, y: 0, z: D / 2, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, speed: 4, rot: 0, boost: false };
+const trail = [];
+let boxes = [], boxSpawn = 2, lastHitter = null;
+let mode = 'menu';     // 'menu' | 'cpu' | 'host' | 'guest'
+let state = 'serve';   // 'serve' | 'play' | 'over'
+let serveDir = 1;      // 1: the ball goes away from me (I serve)
+let winnerNear = null, flash = 0, flashColor = '#fff', now = 0;
+let banner = { text: '', t: 0, color: '#fff' };
+let shake = 0;                          // screen shake strength in pixels
+const parts = [];                       // spark particles (3D)
+let spinFx = { t: 0, power: 0 };        // swirl around the ball after you put spin on it
+let timeScale = 1;                      // < 1 during match-point slow motion
+let rally = 0, bestRally = 0, rallyPulse = 0;
+let mouseX = innerWidth / 2, mouseY = innerHeight / 2;
+// Strip control / invisible / text-direction characters and squash whitespace
+const cleanText = (s, max) => String(s ?? '')
+  .replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '')
+  .replace(/\s+/g, ' ').trim().slice(0, max);
+const cleanName = s => cleanText(s, 16);
+const NAME_KEY = 'pong3d-name';
+let myName = '';
+try { myName = cleanName(localStorage.getItem(NAME_KEY)); } catch (e) {}
+let oppNetName = 'FRIEND';   // the online opponent's name
+const oppName = () => (mode === 'cpu' ? 'CPU' : oppNetName);
+
+// ---------- Audio / effects ----------
+let actx;
+function beep(freq, dur = 0.06, type = 'square') {
+  try {
+    actx = actx || new AudioContext();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.06, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  } catch (e) {}
+}
+// A tone that slides from f1 to f2 (used for the spin "whoosh")
+function sweep(f1, f2, dur, type = 'sawtooth') {
+  try {
+    actx = actx || new AudioContext();
+    const o = actx.createOscillator(), g = actx.createGain(), t = actx.currentTime;
+    o.type = type;
+    o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t + dur);
+    g.gain.setValueAtTime(0.035, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(t + dur);
+  } catch (e) {}
+}
+function burst(n, color, spd, life = 0.5) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, b = Math.acos(Math.random() * 2 - 1), s = spd * (0.4 + Math.random() * 0.6);
+    parts.push({ x: ball.x, y: ball.y, z: Math.max(ball.z, 0.02),
+      vx: Math.sin(b) * Math.cos(a) * s, vy: Math.sin(b) * Math.sin(a) * s, vz: Math.cos(b) * s,
+      life: life * (0.6 + Math.random() * 0.6), max: life * 1.2, color });
+  }
+  if (parts.length > 300) parts.splice(0, parts.length - 300);
+}
+function fx(kind, mine, extra) {
+  if (kind === 'wall') { beep(260, 0.04); burst(5, '150,220,255', 1.2, 0.3); }
+  else if (kind === 'hit') {
+    const power = num(extra);
+    if (ball.boost) { burst(32, '255,140,40', 3.5, 0.6); shake = Math.max(shake, mine ? 10 : 5); }
+    else burst(mine ? 14 : 10, mine ? '120,210,255' : '255,120,120', 2);
+    if (mine) {
+      beep(520); flash = 0.12; flashColor = '#4cf';
+      shake = Math.max(shake, 2.5 + power * 0.35);
+      // Spin feedback: a rising whoosh and a swirl around the ball, bigger the harder you flicked
+      if (power > 1.5) sweep(300 + power * 30, 600 + power * 110, 0.12 + power * 0.015);
+      spinFx = { t: 0.7, power };
+    } else beep(400);
+  }
+  else if (kind === 'pt') {
+    beep(mine ? 880 : 150, 0.3, mine ? 'triangle' : 'sawtooth');
+    flash = 0.35; flashColor = mine ? '#4f8' : '#f44';
+    burst(40, mine ? '80,255,140' : '255,70,70', 2.5, 0.8);
+    shake = Math.max(shake, mine ? 6 : 11);
+  }
+  else if (kind === 'box') { beep(660, 0.08, 'triangle'); setTimeout(() => beep(990, 0.08, 'triangle'), 70); burst(18, '255,220,90', 1.8, 0.5); }
+  else if (kind === 'got') { if (mine) beep(1180, 0.12, 'triangle'); }
+  else if (kind === 'shield') {
+    beep(700, 0.25, 'sine'); flash = 0.3; flashColor = mine ? '#4f8' : '#f44';
+    burst(30, '80,255,140', 2.5, 0.6); shake = Math.max(shake, 5);
+  }
+  else if (kind === 'use' && ITEMS[extra]) {
+    banner = { text: `${mine ? 'YOU' : oppName()} used ${ITEMS[extra].icon} ${ITEMS[extra].name}!`, t: 1.8, color: mine ? '#4cf' : '#f66' };
+    beep(mine ? 760 : 320, 0.18, 'sine');
+    if (!mine && ['stun', 'shrink', 'blackout'].includes(extra)) { flash = 0.3; flashColor = '#c6f'; }
+  }
+}
+const outbox = [];   // effects the host forwards to the guest
+function emit(kind, near, extra) {
+  fx(kind, near, extra);
+  if (mode === 'host') outbox.push([kind, near, extra]);
+}
+
+// ---------- Game flow ----------
+function resetBall() {
+  Object.assign(ball, { x: 0, y: 0, z: D / 2, vx: 0, vy: 0, vz: 0, sx: 0, sy: 0, speed: 4, rot: 0, boost: false });
+  trail.length = 0;
+}
+function serve() {
+  ball.speed = 4;
+  ball.vz = serveDir * ball.speed;
+  ball.vx = (Math.random() - 0.5) * 1.2;
+  ball.vy = (Math.random() - 0.5) * 0.8;
+  lastHitter = serveDir === 1 ? 'near' : 'far';
+  state = 'play';
+  if (mode === 'cpu' && difficulty === 'ranked') setLive(true);   // from the first serve, quitting = a loss
+  rollAiMistake();
+}
+function restart() {
+  me.score = opp.score = 0; state = 'serve'; serveDir = 1; winnerNear = null;
+  clearPowers(me); clearPowers(opp);
+  boxes = []; boxSpawn = 2; lastHitter = null; banner.t = 0;
+  rally = 0; bestRally = 0; timeScale = 1;
+  if (difficulty === 'ranked') { rankedAI = aiForMMR(mmr); rankedResult = null; }   // new match, CPU set for your current MMR
+  resetBall();
+}
+// who: 'near' (this screen's player) or 'far' (the online guest, as seen by the host)
+function act(who = 'near') {
+  if (mode === 'menu') return;
+  if (mode === 'guest') { send({ t: 'act' }); return; }
+  if (state === 'serve') {
+    const server = serveDir === 1 ? 'near' : 'far';
+    if (mode === 'cpu' || server === who) serve();
+  } else if (state === 'over') restart();
+}
+function point(nearScored) {
+  if (nearScored) me.score++; else opp.score++;
+  emit('pt', nearScored);
+  rally = 0;
+  serveDir = nearScored ? 1 : -1;   // whoever scored serves next
+  resetBall();
+  if (me.score >= WIN) { state = 'over'; winnerNear = true; }
+  else if (opp.score >= WIN) { state = 'over'; winnerNear = false; }
+  else state = 'serve';
+  if (state === 'over' && mode === 'cpu' && difficulty === 'ranked') applyRanked(winnerNear, me.score, opp.score);
+}
+
+function useItem(p) {
+  if (mode === 'menu' || state === 'over' || !p.item || p.roul > 0) return;
+  const o = p === me ? opp : me, it = p.item;
+  p.item = null;
+  if (it === 'rocket') p.rocket = true;
+  else if (it === 'shrink') { o.shrink = DUR.shrink; o.grow = 0; }
+  else if (it === 'grow') { p.grow = DUR.grow; p.shrink = 0; }
+  else if (it === 'shield') p.shield = DUR.shield;
+  else if (it === 'blackout') o.blind = DUR.blackout;
+  emit('use', p === me, it);
+}
+function useMine() {
+  if (mode === 'guest') send({ t: 'use' });
+  else useItem(me);
+}
+
+function tickSide(p, dt) {
+  for (const k of ['stun', 'shrink', 'grow', 'shield', 'blind']) p[k] = Math.max(0, p[k] - dt);
+  if (p.roul > 0) {
+    p.roul -= dt;
+    if (p.roul <= 0) {
+      p.roul = 0;
+      p.item = ITEM_KEYS[Math.floor(Math.random() * ITEM_KEYS.length)];
+      p.useT = 0.6 + Math.random() * 2;   // how long the CPU waits before using it
+      emit('got', p === me);
+    }
+  }
+}
+
+// ---------- Input ----------
+addEventListener('mousemove', e => { if (!touchMode) { mouseX = e.clientX; mouseY = e.clientY; } });
+cvs.addEventListener('mousedown', e => { if (e.button === 2) useMine(); else if (e.button === 0) act(); });
+
+function backToMenu() {
+  if (mode === 'menu') return;
+  const forfeited = mode === 'cpu' && difficulty === 'ranked' && isLive();
+  forfeitRanked(); leaveNet();
+  showMenu(forfeited ? `Ranked match abandoned: counted as a loss (${rankedResult.delta} MMR).` : '');
+}
+document.getElementById('bExit').onclick = backToMenu;
+
+// ---------- Touch controls ----------
+// Drag anywhere to move your paddle (like a trackpad, so your finger doesn't cover it).
+// Swipe fast while the ball arrives to curve it. Tap to serve, double-tap to use your item.
+const TOUCH_SENS = 1.5, TAP_MOVE = 14, TAP_TIME = 280, DOUBLE_TAP = 320;
+let touchMode = false, touch = null, lastTap = 0;
+function unlockAudio() {
+  try { actx = actx || new AudioContext(); if (actx.state === 'suspended') actx.resume(); } catch (e) {}
+}
+cvs.addEventListener('touchstart', e => {
+  e.preventDefault();
+  if (!touchMode) { touchMode = true; document.body.classList.add('touch'); }
+  unlockAudio();
+  if (touch) return;   // follow only the first finger
+  const t = e.changedTouches[0];
+  touch = { id: t.identifier, x: t.clientX, y: t.clientY, moved: 0, time: performance.now() };
+}, { passive: false });
+cvs.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (!touch) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier !== touch.id) continue;
+    const dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+    mouseX = clamp(mouseX + dx * TOUCH_SENS, 0, W);
+    mouseY = clamp(mouseY + dy * TOUCH_SENS, 0, H);
+    touch.moved += Math.abs(dx) + Math.abs(dy);
+    touch.x = t.clientX; touch.y = t.clientY;
+  }
+}, { passive: false });
+function touchEnd(e) {
+  e.preventDefault();
+  if (!touch) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier !== touch.id) continue;
+    const isTap = touch.moved < TAP_MOVE && performance.now() - touch.time < TAP_TIME;
+    touch = null;
+    if (!isTap) return;
+    const nowMs = performance.now();
+    if (nowMs - lastTap < DOUBLE_TAP) { useMine(); lastTap = 0; }   // double-tap: power-up
+    else { lastTap = nowMs; act(); }                                 // tap: serve / play again
+  }
+}
+cvs.addEventListener('touchend', touchEnd, { passive: false });
+cvs.addEventListener('touchcancel', e => { e.preventDefault(); touch = null; }, { passive: false });
+document.addEventListener('touchstart', () => { if (!touchMode) { touchMode = true; document.body.classList.add('touch'); } unlockAudio(); }, { passive: true });
+cvs.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => {
+  if (mode === 'menu') {
+    if (e.key === 'Enter' && document.activeElement === codeInput) joinClick();
+    if (e.key === 'Escape' && !browserEl.classList.contains('hidden')) closeBrowser();
+    return;
+  }
+  if ((e.key === 'Enter' || e.key === 't' || e.key === 'T') && (mode === 'host' || mode === 'guest')) {
+    e.preventDefault(); openChat(); return;
+  }
+  if (e.key === ' ') { e.preventDefault(); act(); }
+  if (e.key === 'e' || e.key === 'E') useMine();
+  if ((e.key === 'r' || e.key === 'R') && mode !== 'guest') {
+    const forfeited = mode === 'cpu' && difficulty === 'ranked' && isLive();
+    forfeitRanked();
+    const lost = forfeited ? rankedResult.delta : 0;
+    restart();
+    if (forfeited) banner = { text: `Restarted mid-match: counted as a loss (${lost} MMR)`, t: 3, color: '#f66' };
+  }
+  if (e.key === 'Escape') backToMenu();
+});
+document.querySelectorAll('.diff').forEach(b => b.onclick = () => {
+  difficulty = b.dataset.d;
+  if (difficulty === 'ranked') { rankedAI = aiForMMR(mmr); rankedResult = null; }
+  leaveNet(); startGame('cpu');
+});
+function updateRankedButton() {
+  const [, name, color] = tierOf(mmr);
+  const b = document.getElementById('bRanked');
+  b.innerHTML = `🏆 Ranked: <span style="color:${color}">${name}</span> · ${mmr} MMR`;
+}
+updateRankedButton();
+if (rankedResult) setTimeout(() => setStatus(`Your last ranked match was left unfinished: counted as a loss (${rankedResult.delta} MMR).`), 0);
+document.getElementById('bHost').onclick = () => askName(host);
+document.getElementById('bJoin').onclick = () => joinClick();
+document.getElementById('bBrowse').onclick = () => { if (havePeerLib()) askName(openBrowser); };
+function joinClick() {
+  const code = codeInput.value.trim().toUpperCase();
+  if (code.length !== 5) { setStatus('Enter the 5-character code your friend sees.'); return; }
+  askName(() => join(code));
+}
+
+// ---------- Name prompt (before any online game) ----------
+const nameBox = document.getElementById('nameBox'), nameIn = document.getElementById('nameIn');
+let nameThen = null;
+function askName(then) {
+  nameThen = then;
+  nameIn.value = myName; nameIn.placeholder = 'NAME';
+  nameBox.classList.remove('hidden');
+  setTimeout(() => { nameIn.focus(); nameIn.select(); }, 0);
+}
+function nameOk() {
+  const n = cleanName(nameIn.value);
+  if (!n) { nameIn.value = ''; nameIn.placeholder = 'TYPE A NAME'; nameIn.focus(); beep(150, 0.15, 'sawtooth'); return; }
+  myName = n;
+  try { localStorage.setItem(NAME_KEY, n); } catch (e) {}
+  nameBox.classList.add('hidden'); nameIn.blur();
+  const f = nameThen; nameThen = null;
+  if (f) f();
+}
+function nameCancel() { nameBox.classList.add('hidden'); nameIn.blur(); nameThen = null; }
+document.getElementById('bNameOk').onclick = nameOk;
+document.getElementById('bNameCancel').onclick = nameCancel;
+nameIn.addEventListener('keydown', e => {
+  e.stopPropagation();   // keep typing out of the game's key handler
+  if (e.key === 'Enter') nameOk(); else if (e.key === 'Escape') nameCancel();
+});
+
+// ---------- Public / private hosting ----------
+const PUB_KEY = 'pong3d-public', bPublic = document.getElementById('bPublic');
+let publicHost = true, hostCode = null;
+try { publicHost = localStorage.getItem(PUB_KEY) !== '0'; } catch (e) {}
+function updatePublic() {
+  bPublic.textContent = publicHost ? '🌐 Public' : '🔒 Private';
+  bPublic.title = publicHost ? 'Your game shows up in the server browser' : 'Only people with your code can join';
+}
+bPublic.onclick = () => {
+  publicHost = !publicHost; updatePublic();
+  try { localStorage.setItem(PUB_KEY, publicHost ? '1' : '0'); } catch (e) {}
+  if (netRole === 'host' && hostCode && mode === 'menu') {   // still waiting for someone: list / unlist now
+    lobbyList(publicHost ? { code: hostCode, name: myName, full: false } : null);
+    hostStatus();
+  }
+};
+updatePublic();
+
+// ---------- Server browser ----------
+const browserEl = document.getElementById('browser'), srvList = document.getElementById('srvList'), srvStatus = document.getElementById('srvStatus');
+function openBrowser() {
+  menuEl.classList.add('hidden'); browserEl.classList.remove('hidden');
+  lob.list = null; renderBrowser(); lobbyAsk();
+}
+function closeBrowser() { browserEl.classList.add('hidden'); if (mode === 'menu') menuEl.classList.remove('hidden'); }
+document.getElementById('bSrvBack').onclick = closeBrowser;
+document.getElementById('bSrvHost').onclick = () => { closeBrowser(); host(); };
+function renderBrowser() {
+  if (browserEl.classList.contains('hidden')) return;
+  srvList.textContent = '';
+  if (lob.error) { srvStatus.textContent = "Can't reach the server list right now. Retrying…"; return; }
+  if (!lob.list) { srvStatus.textContent = 'Loading the server list…'; return; }
+  const games = [...lob.list].sort((a, b) => a.full - b.full);
+  const open = games.filter(g => !g.full).length;
+  srvStatus.textContent = games.length
+    ? `${open} open game${open === 1 ? '' : 's'} · ${games.length - open} in progress`
+    : 'No public games right now. Host one and other players will see it here!';
+  for (const g of games) {
+    const mine = lob.mine && lob.mine.code === g.code;
+    const row = document.createElement('div'); row.className = 'srv' + (g.full ? ' full' : '');
+    const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = `${g.name}'s game`;
+    const st = document.createElement('div'); st.className = 'st';
+    st.textContent = mine ? 'Your game' : g.full ? 'In progress' : 'Waiting for a player';
+    const b = document.createElement('button'); b.textContent = 'Join';
+    b.disabled = g.full || mine;
+    b.onclick = () => { closeBrowser(); join(g.code); };
+    row.append(nm, st, b); srvList.appendChild(row);
+  }
+}
+
+// ---------- In-game chat ----------
+const chatEl = document.getElementById('chat'), chatLog = document.getElementById('chatLog'), chatIn = document.getElementById('chatIn');
+const cleanMsg = s => cleanText(s, 120);
+function addChat(mine, text) {   // mine: true / false, or null for a system line
+  const line = document.createElement('div');
+  if (mine === null) { line.className = 'sys'; line.textContent = text; }
+  else {
+    const n = document.createElement('span'); n.className = 'n';
+    n.style.color = mine ? '#4cf' : '#f66';
+    n.textContent = (mine ? myName : oppNetName) + ': ';
+    line.append(n, document.createTextNode(text));
+  }
+  chatLog.appendChild(line);
+  while (chatLog.children.length > 40) chatLog.firstChild.remove();
+  chatLog.scrollTop = chatLog.scrollHeight;
+  setTimeout(() => line.classList.add('old'), 10000);   // fades unless the chat is open
+}
+function openChat() { chatEl.classList.add('open'); chatIn.focus(); chatLog.scrollTop = chatLog.scrollHeight; }
+function closeChat() { chatIn.value = ''; chatEl.classList.remove('open'); chatIn.blur(); }
+function clearChat() { closeChat(); chatLog.textContent = ''; }
+chatIn.addEventListener('keydown', e => {
+  e.stopPropagation();   // Space / E / R / Esc are typing here, not game controls
+  if (e.key === 'Enter') {
+    const m = cleanMsg(chatIn.value);
+    if (m && (mode === 'host' || mode === 'guest')) { send({ t: 'chat', m }); addChat(true, m); }
+    closeChat();
+  } else if (e.key === 'Escape') closeChat();
+});
+chatIn.addEventListener('blur', () => { if (!chatIn.value) chatEl.classList.remove('open'); });
+document.getElementById('bChat').onclick = openChat;
+
+// ---------- Customize screen ----------
+const customEl = document.getElementById('custom');
+const previews = [];   // [canvas context, kind, key]
+function buildCustomize() {
+  for (const [gridId, kind, list] of [['padGrid', 'paddle', PADDLE_SKINS], ['ballGrid', 'ball', BALL_SKINS]]) {
+    const grid = document.getElementById(gridId);
+    for (const key in list) {
+      const card = document.createElement('div');
+      card.className = 'card'; card.dataset.kind = kind; card.dataset.key = key;
+      const cv = document.createElement('canvas'); cv.width = 116; cv.height = 70;
+      card.appendChild(cv);
+      card.appendChild(document.createTextNode(list[key].name));
+      card.onclick = () => { skins[kind] = key; saveSkins(); markSelected(); beep(880, 0.06, 'triangle'); };
+      grid.appendChild(card);
+      previews.push([cv.getContext('2d'), kind, key]);
+    }
+  }
+  markSelected();
+}
+function markSelected() {
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('sel', skins[c.dataset.kind] === c.dataset.key));
+}
+function drawPreviews() {
+  if (customEl.classList.contains('hidden')) return;
+  for (const [c, kind, key] of previews) {
+    c.clearRect(0, 0, 116, 70);
+    if (kind === 'paddle') {
+      const sk = PADDLE_SKINS[key];
+      c.beginPath(); c.roundRect(18, 12, 80, 46, 6);
+      c.fillStyle = sk.fill; c.fill();
+      const col = strokePaddle(c, sk, sk.stroke, sk.lw || 2);
+      if (sk.grid) {
+        c.strokeStyle = col; c.globalAlpha = 0.35; c.lineWidth = 1; c.beginPath();
+        for (const gx of [38, 58, 78]) { c.moveTo(gx, 12); c.lineTo(gx, 58); }
+        c.moveTo(18, 35); c.lineTo(98, 35); c.stroke(); c.globalAlpha = 1;
+      }
+    } else {
+      const sk = BALL_SKINS[key], rot = now * 3;
+      for (let i = 0; i < 7; i++) {   // little trail
+        const t = i / 7, col = sk.rainbow ? hueRGB((now * 140 + i * 20) % 360) : sk.trail;
+        c.fillStyle = `rgba(${col},${t * 0.4 * (sk.trailMul || 1)})`;
+        c.beginPath(); c.arc(14 + i * 9, 50 - i * 2.5, 3 + t * 8, 0, Math.PI * 2); c.fill();
+      }
+      drawBallShape(c, 82, 32, 16, sk, rot);
+    }
+  }
+}
+document.getElementById('bCustom').onclick = () => {
+  menuEl.classList.add('hidden'); customEl.classList.remove('hidden');
+};
+document.getElementById('bBack').onclick = () => {
+  customEl.classList.add('hidden'); menuEl.classList.remove('hidden');
+};
+
+function showMenu(msg) {
+  updateRankedButton();
+  mode = 'menu'; menuEl.classList.remove('hidden'); document.body.classList.remove('playing', 'online');
+  statusEl.innerHTML = msg;
+}
+function startGame(m) {
+  mode = m; document.body.classList.add('playing'); document.body.classList.toggle('online', m !== 'cpu');
+  for (const el of [menuEl, browserEl, nameBox, customEl]) el.classList.add('hidden');
+  nameThen = null;
+  restart(); lastRecv = performance.now();
+}
+function setStatus(html) { statusEl.innerHTML = html; }
+
+// ---------- Networking (PeerJS / WebRTC, peer-to-peer) ----------
+const PREFIX = 'pong3d-fp-';
+const ALPH = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+let peer = null, conn = null, lastRecv = 0;
+let netRole = null;   // 'host' | 'guest' while setting up or playing online
+
+function makeCode() {
+  let s = ''; for (let i = 0; i < 5; i++) s += ALPH[Math.floor(Math.random() * ALPH.length)]; return s;
+}
+function havePeerLib() {
+  if (typeof Peer === 'undefined') { setStatus('Could not load the networking library. Check your internet connection and reload.'); return false; }
+  return true;
+}
+function send(obj) { if (conn && conn.open) conn.send(obj); }
+
+// ---------- Relay servers (STUN/TURN) ----------
+// Players connect directly to each other. When their networks won't allow that (common on
+// mobile data), the connection goes through a relay. The Pi's /api/ice hands out logins
+// for Cloudflare's relay; without it PeerJS falls back to its own defaults.
+const API = '/api';
+let iceServers = null, iceAt = 0, iceWaiting = null;
+function getIce() {
+  if (iceServers && Date.now() - iceAt < 6 * 3600e3) return Promise.resolve(iceServers);
+  if (!iceWaiting) {
+    iceWaiting = fetch(API + '/ice', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d && Array.isArray(d.iceServers) && d.iceServers.length) { iceServers = d.iceServers; iceAt = Date.now(); } })
+      .catch(() => {})
+      .then(() => { iceWaiting = null; return iceServers; });
+  }
+  return Promise.race([iceWaiting, new Promise(r => setTimeout(() => r(iceServers), 4000))]);
+}
+getIce();   // fetch early so hosting / joining doesn't have to wait
+const peerOpts = () => (iceServers ? { config: { iceServers } } : {});
+
+let netToken = 0;   // bumped by leaveNet so a slow host() / join() knows it was cancelled
+function leaveNet() {
+  const p = peer; peer = null; conn = null; outbox.length = 0;
+  netRole = null; hostCode = null; netToken++;
+  if (lob.mine) lobbyList(null);
+  clearChat();
+  if (p) { try { p.destroy(); } catch (e) {} }
+}
+function dropped() {
+  if (mode === 'host' || mode === 'guest') { leaveNet(); showMenu('Connection to the other player was lost.'); }
+}
+function wireConn(c) {
+  c.on('data', onData);
+  c.on('close', dropped);
+  c.on('error', dropped);
+}
+
+function hostStatus() {
+  setStatus(`Your code: <b>${hostCode}</b><br>` + (publicHost
+    ? 'Your game is listed in the server browser. Anyone can join, or send the code to a friend. Waiting…'
+    : 'Private game: send the code to your friend. Waiting for them to join…'));
+}
+function host() {
+  if (!havePeerLib()) return;
+  leaveNet();
+  netRole = 'host';
+  const token = netToken;
+  setStatus('Connecting to the matchmaking server…');
+  getIce().then(() => { if (token === netToken) hostWithPeer(); });
+}
+function hostWithPeer() {
+  const code = makeCode();
+  const p = peer = new Peer(PREFIX + code, peerOpts());
+  p.on('open', () => {
+    if (peer !== p) return;
+    hostCode = code;
+    if (publicHost) lobbyList({ code, name: myName, full: false });
+    hostStatus();
+  });
+  p.on('connection', c => {
+    if (peer !== p) return;
+    if (conn) {   // only one player at a time: tell them it's full
+      c.on('open', () => { try { c.send({ t: 'full' }); } catch (e) {} setTimeout(() => c.close(), 500); });
+      return;
+    }
+    conn = c; wireConn(c);
+    c.on('open', () => {
+      if (peer !== p) return;
+      oppNetName = 'FRIEND';
+      c.send({ t: 'hello', name: myName });
+      startGame('host');
+      if (lob.mine) lobbyList({ ...lob.mine, full: true });   // shows as "in progress"
+    });
+  });
+  p.on('error', e => {
+    if (peer !== p) return;
+    if (e.type === 'unavailable-id') { peer = null; try { p.destroy(); } catch (x) {} hostWithPeer(); }   // code clash, pick another
+    else if (mode === 'menu') setStatus('Network error: ' + e.type);
+  });
+}
+
+// The guest starts playing once the host answers its 'hello' (or says the game is full).
+function join(code) {
+  if (!havePeerLib()) return;
+  leaveNet();
+  netRole = 'guest';
+  const token = netToken;
+  setStatus('Connecting…');
+  getIce().then(() => {
+    if (token !== netToken) return;
+    const p = peer = new Peer(peerOpts());
+    p.on('open', () => {
+      if (peer !== p) return;
+      const c = conn = p.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+      wireConn(c);
+      c.on('open', () => c.send({ t: 'hello', name: myName }));
+      setTimeout(() => { if (peer === p && mode === 'menu') setStatus('Still trying… if this takes more than a few seconds, the connection may be blocked by one of your networks.'); }, 10000);
+    });
+    p.on('error', e => {
+      if (peer !== p) return;
+      if (mode !== 'menu') return;
+      setStatus(e.type === 'peer-unavailable' ? 'No game found with that code. Check it and make sure your friend is still hosting.' : 'Network error: ' + e.type);
+    });
+  });
+}
+
+// ---------- Lobby: the list behind the server browser ----------
+// Public games are listed on the Pi (/api/games). A host refreshes its listing every few
+// seconds; the server drops listings that stop being refreshed (closed tab, lost connection).
+const LOBBY_BEAT = 3000;
+const lob = {
+  mine: null,    // our own listed game, if hosting publicly
+  key: '',       // secret proving a listing is ours, so nobody else can change or remove it
+  list: null,    // latest list for the browser (null = not loaded yet)
+  error: false,
+};
+function newKey() {
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+}
+function apiPost(path, body) {
+  return fetch(API + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
+function lobbySendMine() {
+  if (lob.mine) apiPost('/games', { ...lob.mine, key: lob.key });
+}
+function lobbyList(entry) {   // list (or with null, unlist) our hosted game
+  if (!entry && lob.mine) apiPost('/games/remove', { code: lob.mine.code, key: lob.key });
+  if (entry && (!lob.mine || lob.mine.code !== entry.code)) lob.key = newKey();
+  lob.mine = entry;
+  lobbySendMine();
+}
+function lobbyAsk() {   // refresh the browser's list
+  fetch(API + '/games', { cache: 'no-store' })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(g => {
+      if (!Array.isArray(g)) throw new Error('bad list');
+      lob.list = g.slice(0, 200).map(cleanEntry).filter(Boolean); lob.error = false;
+    })
+    .catch(() => { lob.error = true; })
+    .then(renderBrowser);
+}
+function cleanEntry(d) {
+  if (!d || typeof d !== 'object') return null;
+  const code = String(d.code || '');
+  if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) return null;
+  return { code, name: cleanName(d.name) || 'Player', full: !!d.full };
+}
+setInterval(() => {
+  lobbySendMine();                                                // keep our listing alive
+  if (!browserEl.classList.contains('hidden')) lobbyAsk();
+}, LOBBY_BEAT);
+addEventListener('pagehide', () => {   // unlist right away when the tab closes
+  if (lob.mine && navigator.sendBeacon) navigator.sendBeacon(API + '/games/remove', JSON.stringify({ code: lob.mine.code, key: lob.key }));
+});
+
+const num = (v, d = 0) => (typeof v === 'number' && isFinite(v) ? v : d);
+const sideArr = p => [p.item, p.roul, p.rocket ? 1 : 0, p.stun, p.shrink, p.grow, p.shield, p.blind];
+function applySide(p, a) {
+  if (!Array.isArray(a)) return;
+  p.item = ITEMS[a[0]] ? a[0] : null;
+  p.roul = num(a[1]); p.rocket = !!a[2]; p.stun = num(a[3]); p.shrink = num(a[4]);
+  p.grow = num(a[5]); p.shield = num(a[6]); p.blind = num(a[7]);
+}
+
+function onData(d) {
+  if (!d || typeof d !== 'object') return;
+  lastRecv = performance.now();
+  if (d.t === 'hello') {
+    oppNetName = cleanName(d.name) || 'FRIEND';
+    if (netRole === 'guest' && mode === 'menu') startGame('guest');
+    addChat(null, netRole === 'host' ? `${oppNetName} joined your game. Press Enter to chat.` : `You joined ${oppNetName}'s game. Press Enter to chat.`);
+    return;
+  }
+  if (d.t === 'full') {
+    if (netRole === 'guest' && mode === 'menu') { leaveNet(); setStatus('That game is already full.'); }
+    return;
+  }
+  if (d.t === 'chat') {
+    const m = cleanMsg(d.m);
+    if (m && (mode === 'host' || mode === 'guest')) { addChat(false, m); beep(990, 0.05, 'sine'); }
+    return;
+  }
+  if (mode === 'host') {
+    if (d.t === 'p') {   // guest paddle, mirrored into the host's frame
+      if (opp.stun > 0) return;
+      const [hw, hh] = sizeOf(opp);
+      opp.x = clamp(-num(d.x), -HX + hw, HX - hw); opp.y = clamp(num(d.y), -HY + hh, HY - hh);
+      opp.vx = -num(d.vx); opp.vy = num(d.vy);
+    } else if (d.t === 'act') act('far');
+    else if (d.t === 'use') useItem(opp);
+  } else if (mode === 'guest' && d.t === 's') {
+    // Host's world, flipped so the guest looks out from their own end
+    const b = d.b || [];
+    ball.x = -num(b[0]); ball.y = num(b[1]); ball.z = D - num(b[2], D / 2);
+    ball.sx = -num(b[3]); ball.sy = num(b[4]); ball.rot = num(b[5]); ball.boost = !!b[6];
+    ball.vx = -num(b[7]); ball.vy = num(b[8]); ball.vz = -num(b[9]);
+    const ra = d.ra || [];
+    if (num(ra[0]) > rally && num(ra[0]) % 5 === 0) rallyPulse = 1;
+    rally = num(ra[0]); bestRally = num(ra[1]);
+    timeScale = clamp(num(d.ts, 1), 0.1, 1);
+    const p = d.p || [];
+    opp.x = -num(p[0]); opp.y = num(p[1]);
+    const sc = d.sc || [];
+    opp.score = num(sc[0]); me.score = num(sc[1]);
+    applySide(me, d.o); applySide(opp, d.s);
+    boxes = Array.isArray(d.bx) ? d.bx.map(a => ({ x: -num(a[0]), y: num(a[1]), z: D - num(a[2]), age: num(a[3]) })) : [];
+    state = ['serve', 'play', 'over'].includes(d.st) ? d.st : 'serve';
+    serveDir = -num(d.sd, 1);
+    winnerNear = d.w === null || d.w === undefined ? null : !d.w;
+    if (state === 'play') { trail.push([ball.x, ball.y, ball.z]); if (trail.length > 18) trail.shift(); }
+    else trail.length = 0;
+    if (Array.isArray(d.ev)) for (const e of d.ev) if (Array.isArray(e)) fx(e[0], !e[1], e[2]);
+  }
+}
+
+// ---------- Simulation ----------
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function update(dt) {
+  now += dt;
+  if (flash > 0) flash -= dt;
+  if (banner.t > 0) banner.t -= dt;
+  updateStars(dt);
+  shake = Math.max(0, shake - dt * 40);
+  if (spinFx.t > 0) spinFx.t -= dt;
+  if (rallyPulse > 0) rallyPulse -= dt * 1.5;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const p = parts[i];
+    p.life -= dt;
+    if (p.life <= 0) { parts.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.vy -= 3 * dt; p.vx *= 0.96; p.vy *= 0.96; p.vz *= 0.96;
+  }
+  if (mode === 'menu') return;
+
+  // My paddle follows the mouse, mapped onto the near plane (frozen while stunned)
+  if (me.stun > 0) { me.vx = me.vy = 0; }
+  else {
+    const [hw, hh] = sizeOf(me);
+    const nx = clamp((mouseX - cx) / (F / CAM), -HX + hw, HX - hw);
+    const ny = clamp(-(mouseY - cy) / (F / CAM), -HY + hh, HY - hh);
+    me.vx = me.vx * 0.7 + ((nx - me.x) / dt) * 0.3;
+    me.vy = me.vy * 0.7 + ((ny - me.y) / dt) * 0.3;
+    me.x = nx; me.y = ny;
+  }
+
+  if (mode === 'host' || mode === 'guest') {
+    if (performance.now() - lastRecv > 8000) { dropped(); return; }
+  }
+  if (mode === 'guest') {   // the host runs the game; the guest just sends its paddle
+    send({ t: 'p', x: me.x, y: me.y, vx: me.vx, vy: me.vy });
+    return;
+  }
+
+  tickSide(me, dt); tickSide(opp, dt);
+
+  timeScale = 1;
+  const gdt = dt;
+
+  if (mode === 'cpu') {
+    if (opp.stun <= 0) {
+      // CPU tracks the ball (only seriously when it's coming its way); blackout slows it down
+      const ai = curAI();
+      let tx = ball.vz > 0 ? ball.x : ball.x * 0.3;
+      let ty = ball.vz > 0 ? ball.y : ball.y * 0.3;
+      // Demon works out exactly where the ball will arrive, curve and wall bounces included
+      if (ai.predict > 0 && state === 'play' && ball.vz > 0) {
+        const [px, py] = predictArrival();
+        tx += (px - tx) * ai.predict; ty += (py - ty) * ai.predict;
+      }
+      // Planned mistake for this ball (rolled in rollAiMistake when the ball is sent its way)
+      if (ball.vz > 0 && aiErrX) {
+        let ex = aiErrX;
+        if (Math.abs(tx + ex) > HX - sizeOf(opp)[0]) ex = -ex;   // miss toward the middle if the wall is in the way
+        tx += ex; ty += aiErrY;
+      }
+      const aiSpeed = (ai.speed + Math.min(me.score, 6) * ai.speedPerPt) * (opp.blind > 0 ? ai.blindSlow : 1);
+      opp.x += clamp(tx - opp.x, -aiSpeed * gdt, aiSpeed * gdt);
+      opp.y += clamp(ty - opp.y, -aiSpeed * gdt, aiSpeed * gdt);
+    }
+    const [hw, hh] = sizeOf(opp);
+    opp.x = clamp(opp.x, -HX + hw, HX - hw);
+    opp.y = clamp(opp.y, -HY + hh, HY - hh);
+    if (opp.item && opp.roul <= 0 && state === 'play') {
+      opp.useT -= dt * (curAI().itemRush || 1);
+      if (opp.useT <= 0) useItem(opp);
+    }
+  }
+
+  // Item boxes come and go
+  boxes.forEach(b => b.age += dt);
+  boxes = boxes.filter(b => b.age < 14);
+  // Long rallies make boxes turn up faster
+  boxSpawn -= dt * (rally >= 15 ? 2 : rally >= 8 ? 1.5 : 1);
+  if (boxSpawn <= 0) {
+    boxSpawn = 6.5 + Math.random() * 4.5;
+    if (boxes.length < MAX_BOXES) boxes.push({
+      x: (Math.random() * 2 - 1) * 0.7, y: (Math.random() * 2 - 1) * 0.5, z: 1.5 + Math.random() * 3, age: 0,
+    });
+  }
+
+  if (state === 'serve') { ball.x = 0; ball.y = 0; }
+  if (state === 'play') physics(gdt);
+
+  if (mode === 'host') {
+    send({
+      t: 's', b: [ball.x, ball.y, ball.z, ball.sx, ball.sy, ball.rot, ball.boost ? 1 : 0, ball.vx, ball.vy, ball.vz],
+      p: [me.x, me.y], ra: [rally, bestRally], ts: timeScale,
+      sc: [me.score, opp.score], s: sideArr(me), o: sideArr(opp),
+      bx: boxes.map(b => [b.x, b.y, b.z, b.age]),
+      st: state, sd: serveDir, w: winnerNear, ev: outbox.splice(0),
+    });
+  }
+}
+
+function paddleHit(p, dir, slack) {
+  const [hw, hh] = sizeOf(p);
+  if (Math.abs(ball.x - p.x) >= hw + R + slack || Math.abs(ball.y - p.y) >= hh + R + slack) return null;
+  ball.speed = Math.min(ball.speed * 1.2, MAX_SPEED);
+  ball.boost = false;
+  if (p.rocket) {   // rocket: a much faster shot
+    p.rocket = false; ball.boost = true;
+    ball.speed = MAX_SPEED * 1.6;
+  }
+  ball.vz = dir * ball.speed;
+  rally++; bestRally = Math.max(bestRally, rally);
+  if (rally % 5 === 0) rallyPulse = 1;
+  return [clamp((ball.x - p.x) / hw, -1, 1), clamp((ball.y - p.y) / hh, -1, 1)];
+}
+
+function physics(dt) {
+  // Spin curves the ball, then decays
+  ball.vx += ball.sx * dt; ball.vy += ball.sy * dt;
+  ball.sx *= Math.pow(0.75, dt); ball.sy *= Math.pow(0.75, dt);
+  ball.rot += Math.hypot(ball.sx, ball.sy) * dt * 4;
+
+  ball.x += ball.vx * dt; ball.y += ball.vy * dt; ball.z += ball.vz * dt;
+  trail.push([ball.x, ball.y, ball.z]); if (trail.length > 18) trail.shift();
+
+  // Walls (a bounce reverses the spin on that axis so it doesn't grind along the wall)
+  if (ball.x - R < -HX) { ball.x = -HX + R; ball.vx = Math.abs(ball.vx); ball.sx = -ball.sx * 0.6; emit('wall'); }
+  if (ball.x + R >  HX) { ball.x =  HX - R; ball.vx = -Math.abs(ball.vx); ball.sx = -ball.sx * 0.6; emit('wall'); }
+  if (ball.y - R < -HY) { ball.y = -HY + R; ball.vy = Math.abs(ball.vy); ball.sy = -ball.sy * 0.6; emit('wall'); }
+  if (ball.y + R >  HY) { ball.y =  HY - R; ball.vy = -Math.abs(ball.vy); ball.sy = -ball.sy * 0.6; emit('wall'); }
+
+  // Item boxes: whoever hit the ball last gets the power-up (if their slot is empty)
+  for (let i = boxes.length - 1; i >= 0; i--) {
+    const b = boxes[i];
+    if (Math.hypot(ball.x - b.x, ball.y - b.y, ball.z - b.z) < R + BOX_R) {
+      boxes.splice(i, 1);
+      const who = lastHitter === 'near' ? me : lastHitter === 'far' ? opp : null;
+      if (who && !who.item && who.roul <= 0) who.roul = ROULETTE;
+      emit('box', who === me);
+    }
+  }
+
+  // Near paddle (z = 0)
+  if (ball.vz < 0 && ball.z - R <= 0) {
+    const o = paddleHit(me, 1, 0);
+    if (o) {
+      const [ox, oy] = o;
+      ball.z = R;
+      ball.vx = ox * 1.6;
+      ball.vy = oy * 1.1;
+      // Spin: flick the mouse while hitting to swerve the ball that way.
+      // Off-center hits also add a little spin that bends the ball back toward the middle.
+      ball.sx = clamp(me.vx * 1.4 - ox * 2, -10, 10);
+      ball.sy = clamp(me.vy * 1.4 - oy * 1.5, -10, 10);
+      lastHitter = 'near';
+      rollAiMistake();
+      emit('hit', true, Math.hypot(ball.sx, ball.sy));
+    } else if (me.shield > 0 && ball.z < -0.1) {
+      me.shield = 0; ball.z = 0; ball.vz = Math.abs(ball.vz);
+      rollAiMistake();
+      emit('shield', true);
+    } else if (ball.z < -CAM * 0.6) {
+      point(false);
+    }
+  }
+
+  // Far paddle (z = D)
+  if (ball.vz > 0 && ball.z + R >= D) {
+    const o = paddleHit(opp, -1, mode === 'host' ? LAG_GRACE : 0);
+    if (o) {
+      const [ox, oy] = o;
+      ball.z = D - R;
+      if (mode === 'host') {
+        // Online friend: same rules as you, flicks included
+        ball.vx = ox * 1.6; ball.vy = oy * 1.1;
+        ball.sx = clamp(opp.vx * 1.4 - ox * 2, -10, 10);
+        ball.sy = clamp(opp.vy * 1.4 - oy * 1.5, -10, 10);
+      } else {
+        // CPU spins the ball harder as you pull ahead, and usually curves it
+        // away from where your paddle is (the rest of the time it's random)
+        ball.vx = ox * 1.4; ball.vy = oy * 1.0;
+        const ai = curAI();
+        const cs = ai.spin + me.score * ai.spinPerPt;
+        const away = v => (Math.abs(v) < 0.05 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(v));
+        if (Math.random() < ai.aimShots) {
+          // Demon aims its return at the far corner from your paddle...
+          ball.vx = away(me.x) * (1.2 + Math.random() * 0.5);
+          ball.vy = away(me.y) * (0.6 + Math.random() * 0.5);
+        }
+        if (ai.hitHarder > 1 && !ball.boost) {
+          // ...and hits it harder than anyone else can
+          ball.speed = Math.min(ball.speed * ai.hitHarder, MAX_SPEED * ai.hitHarder);
+          ball.vz = -ball.speed;
+        }
+        if (Math.random() < ai.aimChance) {
+          ball.sx = away(me.x) * cs * (0.6 + Math.random() * 0.4);
+          ball.sy = away(me.y) * cs * 0.7 * (0.4 + Math.random() * 0.6);
+        } else {
+          ball.sx = (Math.random() * 2 - 1) * cs;
+          ball.sy = (Math.random() * 2 - 1) * cs * 0.7;
+        }
+      }
+      lastHitter = 'far';
+      emit('hit', false, Math.hypot(ball.sx, ball.sy));
+    } else if (opp.shield > 0 && ball.z > D + 0.1) {
+      opp.shield = 0; ball.z = D; ball.vz = -Math.abs(ball.vz);
+      emit('shield', false);
+    } else if (ball.z > D + CAM * 0.6 || (mode === 'cpu' && opp.shield <= 0)) {
+      point(true);
+    }
+  }
+}
+
+// ---------- Drawing ----------
+function ring(z, color, width) {
+  const a = proj(-HX, HY, z), b = proj(HX, -HY, z);
+  ctx.strokeStyle = color; ctx.lineWidth = width;
+  ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+}
+
+// Paddles are bent like a shallow cylinder: the left and right edges curve
+// toward the ball (dir = +1 for the near paddle, -1 for the far one).
+const PADDLE_CURVE = 0.09, PADDLE_SEGS = 14;
+
+// ---------- Cosmetics (Customize menu) ----------
+// Paddle skins: fill, stroke, lw (line width), glow (blur px), dash, grid (inner lines), rainbow (cycling colour)
+const PADDLE_SKINS = {
+  classic: { name: 'Classic',   fill: 'rgba(80,200,255,0.18)',  stroke: '#4cf' },
+  neon:    { name: 'Neon Pink', fill: 'rgba(255,60,200,0.15)',  stroke: '#f5c', glow: 18 },
+  emerald: { name: 'Emerald',   fill: 'rgba(60,255,140,0.14)',  stroke: '#3f8', grid: true },
+  gold:    { name: 'Gold',      fill: 'rgba(255,200,60,0.2)',   stroke: '#fc4', lw: 4, glow: 8 },
+  ghost:   { name: 'Ghost',     fill: 'rgba(255,255,255,0.04)', stroke: 'rgba(255,255,255,0.75)', dash: [6, 6] },
+  rainbow: { name: 'Rainbow',   fill: 'rgba(255,255,255,0.07)', stroke: '#fff', rainbow: true, glow: 12, lw: 3 },
+  lava:    { name: 'Lava',      fill: 'rgba(255,80,20,0.22)',   stroke: '#f63', glow: 22, lw: 3 },
+  void:    { name: 'Void',      fill: 'rgba(30,0,50,0.4)',      stroke: '#a6f', glow: 14, grid: true },
+};
+// Ball skins: core/edge colours, trail colour, glow, seam style. spinTint = turns orange with spin.
+const BALL_SKINS = {
+  classic: { name: 'Classic',  core: '#fff',    edge: '140,200,255', trail: '140,200,255', spinTint: true, seam: 'line' },
+  fire:    { name: 'Fireball', core: '#ffeaa0', edge: '255,90,20',   trail: '255,130,30',  glow: 20, seam: 'line', seamColor: 'rgba(120,20,0,0.6)' },
+  plasma:  { name: 'Plasma',   core: '#fff',    edge: '200,80,255',  trail: '220,120,255', glow: 26, seam: 'none' },
+  tennis:  { name: 'Tennis',   core: '#f4ffb0', edge: '190,230,40',  trail: '210,240,90',  seam: 'tennis' },
+  eight:   { name: '8-Ball',   core: '#666',    edge: '10,10,10',    trail: '150,150,150', seam: 'eight' },
+  ghost:   { name: 'Ghost',    core: '#fff',    edge: '210,225,255', trail: '210,225,255', alpha: 0.55, trailMul: 1.8, seam: 'none', glow: 10 },
+  gold:    { name: 'Golden',   core: '#fff6c8', edge: '230,170,30',  trail: '255,210,80',  glow: 14, seam: 'line', seamColor: 'rgba(120,80,0,0.5)' },
+  rainbow: { name: 'Rainbow',  core: '#fff',    edge: '255,255,255', trail: '255,255,255', rainbow: true, glow: 12, seam: 'line' },
+};
+const SKIN_KEY = 'pong3d-skins';
+let skins = { paddle: 'classic', ball: 'classic' };
+try { Object.assign(skins, JSON.parse(localStorage.getItem(SKIN_KEY) || '{}')); } catch (e) {}
+if (!PADDLE_SKINS[skins.paddle]) skins.paddle = 'classic';
+if (!BALL_SKINS[skins.ball]) skins.ball = 'classic';
+function saveSkins() { try { localStorage.setItem(SKIN_KEY, JSON.stringify(skins)); } catch (e) {} }
+const hueRGB = h => {   // hue (degrees) -> "r,g,b"
+  const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (0.5 - 0.5 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return `${f(0)},${f(8)},${f(4)}`;
+};
+
+// Apply a paddle skin's stroke look to context c, then stroke the current path
+function strokePaddle(c, sk, stroke, lw) {
+  const col = sk.rainbow ? `rgb(${hueRGB((now * 120) % 360)})` : stroke;
+  c.save();
+  if (sk.glow) { c.shadowColor = col; c.shadowBlur = sk.glow; }
+  if (sk.dash) c.setLineDash(sk.dash);
+  c.strokeStyle = col; c.lineWidth = lw; c.stroke();
+  c.restore();
+  return col;
+}
+
+// Draw a ball skin at screen position (x, y) with radius br on context c
+function drawBallShape(c, x, y, br, sk, rot, edgeOverride) {
+  const edge = edgeOverride || (sk.rainbow ? hueRGB((now * 140) % 360) : sk.edge);
+  c.save();
+  c.globalAlpha = sk.alpha || 1;
+  if (sk.glow) { c.shadowColor = `rgb(${edge})`; c.shadowBlur = sk.glow; }
+  const g = c.createRadialGradient(x - br * 0.3, y - br * 0.3, 0, x, y, br);
+  g.addColorStop(0, sk.core); g.addColorStop(1, `rgb(${edge})`);
+  c.fillStyle = g;
+  c.beginPath(); c.arc(x, y, br, 0, Math.PI * 2); c.fill();
+  c.shadowBlur = 0;
+  if (sk.seam === 'line') {
+    c.strokeStyle = sk.seamColor || 'rgba(0,40,80,0.6)'; c.lineWidth = Math.max(br * 0.18, 1);
+    c.beginPath();
+    c.moveTo(x + Math.cos(rot) * br, y + Math.sin(rot) * br);
+    c.lineTo(x - Math.cos(rot) * br, y - Math.sin(rot) * br);
+    c.stroke();
+  } else if (sk.seam === 'tennis') {
+    c.beginPath(); c.arc(x, y, br, 0, Math.PI * 2); c.clip();
+    c.strokeStyle = 'rgba(255,255,255,0.9)'; c.lineWidth = Math.max(br * 0.14, 1);
+    for (const s of [-1, 1]) {
+      c.beginPath();
+      c.arc(x + Math.cos(rot) * br * 1.15 * s, y + Math.sin(rot) * br * 1.15 * s, br * 0.75, 0, Math.PI * 2);
+      c.stroke();
+    }
+  } else if (sk.seam === 'eight') {
+    const ox = x + Math.cos(rot) * br * 0.3, oy = y + Math.sin(rot) * br * 0.3;
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(ox, oy, br * 0.45, 0, Math.PI * 2); c.fill();
+    if (br > 4) {
+      c.fillStyle = '#000'; c.font = `bold ${br * 0.6}px sans-serif`;
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('8', ox, oy + br * 0.03);
+    }
+  }
+  c.restore();
+}
+
+function paddle(p, z, fill, stroke, dir, sk = {}) {
+  const [hw, hh] = sizeOf(p);
+  if (p.stun > 0 && Math.floor(now * 12) % 2) { fill = 'rgba(255,230,60,0.45)'; stroke = '#fe4'; }
+  const top = [], bot = [], mid = [];
+  for (let i = 0; i <= PADDLE_SEGS; i++) {
+    const u = i / PADDLE_SEGS * 2 - 1;                 // -1 .. 1 across the paddle
+    const pz = z + dir * PADDLE_CURVE * u * u;
+    const x = p.x + u * hw;
+    top.push(proj(x, p.y + hh, pz));
+    bot.push(proj(x, p.y - hh, pz));
+    mid.push(proj(x, p.y, pz));
+  }
+  ctx.beginPath();
+  top.forEach(([sx, sy], i) => i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy));
+  for (let i = bot.length - 1; i >= 0; i--) ctx.lineTo(bot[i][0], bot[i][1]);
+  ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+  const col = strokePaddle(ctx, p.rocket ? {} : sk, stroke, p.rocket ? 4 : (sk.lw || 2));
+  // Faint center contour to show the bend (plus extra lines for grid skins)
+  ctx.strokeStyle = col;
+  ctx.beginPath();
+  mid.forEach(([sx, sy], i) => i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy));
+  if (sk.grid) for (const k of [3, 7, 11]) { ctx.moveTo(top[k][0], top[k][1]); ctx.lineTo(bot[k][0], bot[k][1]); }
+  ctx.globalAlpha = 0.35; ctx.lineWidth = 1; ctx.stroke(); ctx.globalAlpha = 1;
+}
+function drawMyPaddle() {
+  const sk = PADDLE_SKINS[skins.paddle];
+  paddle(me, 0, sk.fill, me.rocket ? '#f93' : sk.stroke, 1, sk);
+}
+
+function shieldWall(z) {
+  const a = proj(-HX, HY, z), b = proj(HX, -HY, z);
+  ctx.fillStyle = `rgba(80,255,140,${0.06 + 0.03 * Math.sin(now * 6)})`;
+  ctx.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+  ctx.setLineDash([10, 8]); ring(z, 'rgba(80,255,140,0.7)', 3); ctx.setLineDash([]);
+}
+
+function drawBox(b) {
+  const bob = Math.sin(now * 3 + b.x * 5) * 0.03;
+  const [px, py, s] = proj(b.x, b.y + bob, b.z);
+  const r = BOX_R * s, fade = b.age > 12 ? (14 - b.age) / 2 : Math.min(b.age * 3, 1);
+  ctx.save();
+  ctx.globalAlpha = Math.max(fade, 0);
+  ctx.translate(px, py); ctx.rotate(Math.sin(now * 2 + b.z) * 0.5);
+  ctx.fillStyle = `hsla(${(now * 90 + b.z * 60) % 360},90%,55%,0.75)`;
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(r * 0.1, 1);
+  ctx.beginPath(); ctx.roundRect(-r, -r, r * 2, r * 2, r * 0.3); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `bold ${Math.max(r * 1.4, 6)}px monospace`; ctx.fillText('?', 0, r * 0.08);
+  ctx.restore();
+}
+
+// Spin colour for the Classic ball: blue, turning orange with heavy spin
+function spinColor() {
+  const spin = Math.min(Math.hypot(ball.sx, ball.sy) / 8, 1);
+  return `${Math.round(120 + 135 * spin)},${Math.round(200 - 60 * spin)},${Math.round(255 - 205 * spin)}`;
+}
+
+function drawBall() {
+  if (ball.z + CAM <= 0.05) return;
+  const sk = BALL_SKINS[skins.ball];
+  // A rocket shot is always fiery orange whatever the skin, so you can't miss it
+  const edge = ball.boost ? '255,110,40' : sk.spinTint ? spinColor() : null;
+  const trailCol = i => edge || (sk.rainbow ? hueRGB((now * 140 + i * 20) % 360) : sk.trail);
+  // Trail shows the curve
+  trail.forEach(([x, y, z], i) => {
+    if (z + CAM < 0.05) return;
+    const p = proj(x, y, Math.max(z, 0));
+    ctx.fillStyle = `rgba(${trailCol(i)},${Math.min((i / trail.length) * (ball.boost ? 0.7 : 0.35) * (sk.trailMul || 1), 1)})`;
+    ctx.beginPath(); ctx.arc(p[0], p[1], Math.max(R * p[2] * (0.3 + 0.6 * i / trail.length) * (ball.boost ? 1.4 : 1), 0.5), 0, Math.PI * 2); ctx.fill();
+  });
+  const b = proj(ball.x, ball.y, ball.z), br = Math.max(R * b[2], 1);
+  drawBallShape(ctx, b[0], b[1], br, sk, ball.rot, edge);
+  // Spin swirl after your hit: bigger, brighter and more orange the harder you flicked
+  if (spinFx.t > 0 && spinFx.power > 1) {
+    const k = spinFx.t / 0.7, pw = Math.min(spinFx.power / 8, 1);
+    const rr = br * (1.6 + (1 - k) * 1.4);
+    ctx.strokeStyle = `rgba(${Math.round(120 + 135 * pw)},${Math.round(210 - 80 * pw)},${Math.round(255 - 215 * pw)},${k * (0.3 + 0.6 * pw)})`;
+    ctx.lineWidth = Math.max(br * (0.12 + 0.15 * pw), 1.5);
+    for (let i = 0; i < 3; i++) {
+      const a0 = now * (8 + 10 * pw) + i * (Math.PI * 2 / 3);
+      ctx.beginPath(); ctx.arc(b[0], b[1], rr, a0, a0 + 0.9 + pw); ctx.stroke();
+    }
+  }
+}
+
+function drawParts() {
+  for (const p of parts) {
+    if (p.z + CAM < 0.1) continue;
+    const [px, py, s] = proj(p.x, p.y, Math.max(p.z, 0));
+    ctx.fillStyle = `rgba(${p.color},${Math.min(p.life / p.max * 1.5, 1)})`;
+    const r = Math.max(0.012 * s, 1);
+    ctx.fillRect(px - r, py - r, r * 2, r * 2);
+  }
+}
+
+// Where the ball will reach your end. Only in normal CPU games (never Ranked or online):
+// always on for Easy/Medium, only in the last half of the tunnel on Hard, never on Demon.
+function drawArrivalMarker() {
+  if (state !== 'play' || ball.vz >= 0) return;
+  if (mode !== 'cpu' || difficulty === 'ranked' || difficulty === 'demon') return;
+  let a = 0.22 + 0.3 * (1 - clamp(ball.z / D, 0, 1));
+  if (difficulty === 'hard') a *= clamp((D / 2 - ball.z) / (D / 4), 0, 1);
+  if (a <= 0.01) return;
+  const [x, y] = predictArrival(0);
+  const [px, py, s] = proj(x, y, 0.01), r = R * s * 1.5;
+  ctx.strokeStyle = `rgba(255,255,255,${a})`; ctx.lineWidth = 2;
+  ctx.setLineDash([6, 5]);
+  ctx.beginPath(); ctx.arc(px, py, r, now * 2, now * 2 + Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = `rgba(255,255,255,${a})`;
+  ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2); ctx.fill();
+}
+
+function itemSlot(p, x, y, size, label) {
+  ctx.fillStyle = 'rgba(10,20,30,0.8)'; ctx.strokeStyle = '#4cf'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.roundRect(x, y, size, size, 8); ctx.fill(); ctx.stroke();
+  let icon = '';
+  if (p.roul > 0) icon = ITEMS[ITEM_KEYS[Math.floor(now * 14) % ITEM_KEYS.length]].icon;
+  else if (p.item) icon = ITEMS[p.item].icon;
+  if (icon) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `${size * 0.6}px sans-serif`; ctx.fillText(icon, x + size / 2, y + size / 2 + 2);
+  }
+  ctx.textBaseline = 'alphabetic';
+  if (label) { ctx.font = '11px monospace'; ctx.fillStyle = '#8ab'; ctx.textAlign = 'center'; ctx.fillText(label, x + size / 2, y + size + 14); }
+}
+
+function effectsText(p) {
+  const t = [];
+  if (p.rocket) t.push('🚀 ROCKET READY');
+  if (p.stun > 0) t.push('⚡ STUNNED');
+  if (p.shrink > 0) t.push(`🤏 SHRUNK ${Math.ceil(p.shrink)}s`);
+  if (p.grow > 0) t.push(`💪 GROWN ${Math.ceil(p.grow)}s`);
+  if (p.shield > 0) t.push(`🛡️ SHIELD ${Math.ceil(p.shield)}s`);
+  if (p.blind > 0) t.push('🌑 BLACKED OUT');
+  return t;
+}
+
+// ---------- Falling stars in the space either side of the tunnel ----------
+// x is stored as a 0..1 fraction across the side gap so stars survive window resizes.
+const stars = [], bgStars = [];
+for (let i = 0; i < 70; i++) bgStars.push({ side: i % 2, u: Math.random(), v: Math.random(), tw: Math.random() * 6 });
+let starSpawn = 0;
+function updateStars(dt) {
+  starSpawn -= dt;
+  if (starSpawn <= 0 && stars.length < 40) {
+    starSpawn = 0.12 + Math.random() * 0.25;
+    stars.push({
+      side: Math.random() < 0.5 ? 0 : 1, u: Math.random(), y: -40 - Math.random() * 100,
+      speed: 180 + Math.random() * 320, len: 25 + Math.random() * 70,
+      drift: (Math.random() - 0.5) * 0.35, hue: 180 + Math.random() * 60,
+    });
+  }
+  for (const s of stars) { s.y += s.speed * dt; s.u += s.drift * s.speed * dt / 400; }
+  for (let i = stars.length - 1; i >= 0; i--) if (stars[i].y - stars[i].len > H || stars[i].u < -0.1 || stars[i].u > 1.1) stars.splice(i, 1);
+}
+function drawStars() {
+  const gap = proj(-HX, 0, 0)[0] - 6;   // width of the empty strip left (and right) of the tunnel
+  if (gap < 30) return;
+  const gx = (side, u) => (side === 0 ? u * gap : W - gap + u * gap);
+  for (const b of bgStars) {
+    ctx.fillStyle = `rgba(200,230,255,${0.25 + 0.25 * Math.sin(now * 2 + b.tw)})`;
+    ctx.fillRect(gx(b.side, b.u), b.v * H, 1.5, 1.5);
+  }
+  ctx.lineCap = 'round';
+  for (const s of stars) {
+    const x = gx(s.side, s.u), dx = s.drift * s.len;
+    const g = ctx.createLinearGradient(x, s.y, x - dx, s.y - s.len);
+    g.addColorStop(0, `hsla(${s.hue},90%,85%,0.9)`); g.addColorStop(1, `hsla(${s.hue},90%,70%,0)`);
+    ctx.strokeStyle = g; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, s.y); ctx.lineTo(x - dx, s.y - s.len); ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, s.y, 1.8, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.lineCap = 'butt';
+}
+
+function draw() {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  drawStars();
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() * 2 - 1) * shake, (Math.random() * 2 - 1) * shake);
+
+  // Back wall
+  const bw1 = proj(-HX, HY, D), bw2 = proj(HX, -HY, D);
+  ctx.fillStyle = '#061018';
+  ctx.fillRect(bw1[0], bw1[1], bw2[0] - bw1[0], bw2[1] - bw1[1]);
+
+  // Corner lines
+  ctx.strokeStyle = '#1d4a5e'; ctx.lineWidth = 1.5;
+  for (const [x, y] of [[-HX, HY], [HX, HY], [HX, -HY], [-HX, -HY]]) {
+    const n = proj(x, y, 0), f = proj(x, y, D);
+    ctx.beginPath(); ctx.moveTo(n[0], n[1]); ctx.lineTo(f[0], f[1]); ctx.stroke();
+  }
+  for (let z = 1; z <= D; z++) ring(z, '#123544', 1);
+
+  if (mode === 'menu') { ctx.restore(); return; }
+
+  // Opponent paddle (and their shield behind it)
+  if (opp.shield > 0) shieldWall(D);
+  paddle(opp, D, 'rgba(255,80,80,0.55)', opp.rocket ? '#f93' : '#f66', -1);
+
+  const showBall = state === 'play' || state === 'serve';
+  if (showBall) {
+    const bz = clamp(ball.z, 0, D);
+    ring(bz, '#3cf', 2);
+    const sh = proj(ball.x, -HY, bz);
+    ctx.fillStyle = 'rgba(60,200,255,0.25)';
+    ctx.beginPath(); ctx.ellipse(sh[0], sh[1], R * sh[2] * 1.2, R * sh[2] * 0.35, 0, 0, Math.PI * 2); ctx.fill();
+  }
+  // Boxes behind the ball, then the ball, then boxes in front of it
+  const sorted = [...boxes].sort((a, b) => b.z - a.z);
+  sorted.filter(b => !showBall || b.z > ball.z).forEach(drawBox);
+  if (showBall) drawBall();
+  sorted.filter(b => showBall && b.z <= ball.z).forEach(drawBox);
+  drawParts();
+  drawArrivalMarker();
+
+  // Your paddle — translucent so you can see through it
+  if (me.shield > 0) shieldWall(0.02);
+  drawMyPaddle();
+  const pc = proj(me.x, me.y, 0);
+  ctx.strokeStyle = PADDLE_SKINS[skins.paddle].stroke; ctx.lineWidth = 1; ctx.globalAlpha = 0.6;
+  ctx.beginPath(); ctx.moveTo(pc[0] - 8, pc[1]); ctx.lineTo(pc[0] + 8, pc[1]);
+  ctx.moveTo(pc[0], pc[1] - 8); ctx.lineTo(pc[0], pc[1] + 8); ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Blackout: ink over your view; the ball only shows up once it's close
+  if (me.blind > 0) {
+    const a = Math.min(me.blind / 0.4, 1);
+    ctx.fillStyle = `rgba(0,0,0,${0.93 * a})`; ctx.fillRect(-30, -30, W + 60, H + 60);
+    ctx.fillStyle = `rgba(40,10,60,${0.9 * a})`;
+    for (let i = 0; i < 7; i++) {
+      const bx = cx + Math.sin(i * 2.3) * W * 0.3, by = cy + Math.cos(i * 1.7) * H * 0.28;
+      ctx.beginPath(); ctx.arc(bx, by, Math.min(W, H) * (0.08 + 0.04 * Math.sin(i + now)), 0, Math.PI * 2); ctx.fill();
+    }
+    if (showBall && ball.z < 1.4) drawBall();
+    drawMyPaddle();
+  }
+  ctx.restore();   // end of screen shake
+
+  // Slow-motion vignette
+  if (timeScale < 0.95) {
+    const k = (1 - timeScale) / 0.65;
+    const v = ctx.createRadialGradient(cx, cy, Math.min(W, H) * 0.3, cx, cy, Math.max(W, H) * 0.7);
+    v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, `rgba(40,0,60,${0.55 * k})`);
+    ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+  }
+
+  // Flash on hit / point
+  if (flash > 0) {
+    ctx.globalAlpha = Math.min(flash * 1.5, 0.35);
+    ctx.strokeStyle = flashColor; ctx.lineWidth = 12;
+    ctx.strokeRect(6, 6, W - 12, H - 12);
+    ctx.globalAlpha = 1;
+  }
+
+  // HUD: score
+  ctx.textAlign = 'center'; ctx.font = 'bold 36px monospace';
+  ctx.fillStyle = '#4cf'; ctx.fillText(me.score, cx - 60, 48);
+  ctx.fillStyle = '#666'; ctx.fillText(':', cx, 48);
+  ctx.fillStyle = '#f66'; ctx.fillText(opp.score, cx + 60, 48);
+  ctx.font = '12px monospace';
+  ctx.fillStyle = '#4cf'; ctx.fillText('YOU', cx - 60, 66);
+  ctx.fillStyle = '#f66'; ctx.fillText(oppName(), cx + 60, 66);
+  if (state !== 'over' && (me.score === WIN - 1 || opp.score === WIN - 1)) {
+    ctx.font = 'bold 12px monospace';
+    ctx.fillStyle = `rgba(255,200,80,${0.55 + 0.35 * Math.sin(now * 4)})`;
+    ctx.fillText('MATCH POINT', cx, 84);
+  }
+
+  // HUD: rally counter (top right, under the opponent's item slot) — kept quiet on purpose
+  if (rally > 0 || bestRally > 0) {
+    const pulse = Math.max(rallyPulse, 0);
+    ctx.textAlign = 'right';
+    ctx.font = `${Math.round(14 + pulse * 3)}px monospace`;
+    ctx.fillStyle = pulse > 0 ? `rgba(140,220,255,${0.5 + 0.5 * pulse})` : 'rgba(140,180,200,0.5)';
+    ctx.fillText(`RALLY ${rally}`, W - 20, 112);
+    ctx.font = '11px monospace'; ctx.fillStyle = 'rgba(140,180,200,0.35)';
+    ctx.fillText(`BEST ${bestRally}`, W - 20, 128);
+  }
+
+  // HUD: item slots and active effects
+  itemSlot(me, 20, H - 110, 72, touchMode ? 'DOUBLE-TAP' : 'RIGHT-CLICK / E');
+  itemSlot(opp, W - 72, 20, 52, mode === 'cpu' ? "CPU'S ITEM" : 'THEIR ITEM');
+  ctx.textAlign = 'left'; ctx.font = '15px monospace'; ctx.fillStyle = '#bdf';
+  effectsText(me).forEach((t, i) => ctx.fillText(t, 104, H - 96 + i * 20));
+  ctx.textAlign = 'right'; ctx.fillStyle = '#fbb';
+  effectsText(opp).forEach((t, i) => ctx.fillText(t, W - 84, 36 + i * 20));
+
+  if (banner.t > 0) {
+    ctx.globalAlpha = Math.min(banner.t * 2, 1);
+    ctx.textAlign = 'center'; ctx.font = 'bold 24px monospace'; ctx.fillStyle = banner.color;
+    ctx.fillText(banner.text, cx, 104);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+  if (state === 'serve') {
+    ctx.font = '20px monospace';
+    const myServe = mode === 'cpu' || serveDir === 1;
+    ctx.fillText(myServe ? (touchMode ? 'Tap to serve' : 'Click or press Space to serve') : `Waiting for ${oppName()} to serve…`, cx, H - 40);
+  } else if (state === 'over') {
+    const winText = winnerNear ? 'YOU WIN' : oppName() + ' WINS';
+    ctx.font = `bold ${winText.length > 12 ? 36 : 56}px monospace`;
+    ctx.fillText(winText, cx, cy);
+    if (mode === 'cpu' && difficulty === 'ranked' && rankedResult) {
+      const r = rankedResult, [, , tc] = tierOf(r.mmr);
+      ctx.font = 'bold 22px monospace';
+      ctx.fillStyle = r.delta >= 0 ? '#4f8' : '#f66';
+      ctx.fillText(`${r.delta >= 0 ? '+' : ''}${r.delta} MMR  →  ${r.mmr}`, cx, cy + 80);
+      ctx.fillStyle = tc;
+      ctx.fillText(r.tierChange === 'up' ? `PROMOTED TO ${r.tier.toUpperCase()}!` :
+                   r.tierChange === 'down' ? `Demoted to ${r.tier}` : r.tier, cx, cy + 110);
+      ctx.fillStyle = '#fff';
+    }
+    ctx.font = '20px monospace'; ctx.fillText(touchMode ? 'Tap to play again' : 'Click to play again', cx, cy + 40);
+  }
+  ctx.font = '12px monospace'; ctx.fillStyle = '#555';
+  const net = mode === 'host' ? 'Online (hosting) · ' : mode === 'guest' ? 'Online · ' : difficulty === 'ranked' ? `RANKED: ${tierOf(mmr)[1]} ${mmr} MMR · ` : `CPU: ${difficulty.toUpperCase()} · `;
+  ctx.fillText(net + (touchMode
+    ? 'Drag anywhere: move · swipe fast while hitting to curve · Double-tap: use item'
+    : 'Mouse: move · flick while hitting to curve · Right-click/E: use item · ' + (mode === 'cpu' ? '' : 'Enter: chat · ') + 'Esc: menu'), cx, H - 12);
+}
+
+let last = performance.now();
+function loop(t) {
+  const dt = Math.max(Math.min((t - last) / 1000, 0.033), 0.001); last = t;
+  update(dt); draw(); drawPreviews();
+  requestAnimationFrame(loop);
+}
+buildCustomize();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+[Unit]
+Description=VSG Pong API (server list + TURN logins)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/env node /opt/pong-api/pong-api.js
+# Holds CF_TURN_KEY_ID and CF_TURN_API_TOKEN (the leading '-' means it's fine if the file is missing)
+EnvironmentFile=-/etc/pong-api.env
+Restart=always
+RestartSec=3
+DynamicUser=yes
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target
