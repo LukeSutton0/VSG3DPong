@@ -5,6 +5,9 @@
 //   POST /api/games          { code, name, full, key }     list / refresh a game (expires after 15s)
 //   POST /api/games/remove   { code, key }                 unlist a game
 //   GET  /api/ice            -> { iceServers: [...] }      STUN/TURN config for PeerJS
+//   POST /api/online         { id, name, status }          "I'm here" heartbeat (expires after 10s)
+//                            -> { players: [{ name, status, you }], total }
+//   POST /api/online/leave   { id }                        gone (tab closed)
 //
 // Environment (put these in /etc/pong-api.env):
 //   CF_TURN_KEY_ID, CF_TURN_API_TOKEN   TURN key from Cloudflare dashboard > Realtime > TURN Server
@@ -69,6 +72,36 @@ function unregister(d) {
   const g = games.get(String(d.code || ''));
   if (g && sameKey(g.key, String(d.key || ''))) games.delete(g.code);
   return 200;
+}
+
+// ---------- Who's online ----------
+// Every open game tab posts a heartbeat every few seconds. The id is a random secret per tab:
+// it is never sent back out, so nobody can see or fake someone else's entry.
+const ONLINE_TTL = 10000, MAX_ONLINE = 2000, MAX_ONLINE_PER_IP = 20, MAX_SHOWN = 100;
+const STATUSES = new Set(['menu', 'browsing', 'hosting', 'cpu', 'match']);
+const online = new Map();   // id -> { name, status, ip, at }
+const ID_RE = /^[0-9a-f]{32}$/;
+function pruneOnline() {
+  const cutoff = Date.now() - ONLINE_TTL;
+  for (const [id, p] of online) if (p.at < cutoff) online.delete(id);
+}
+function heartbeat(d, ip) {
+  const id = String(d.id || '');
+  if (!ID_RE.test(id)) return [400];
+  pruneOnline();
+  if (!online.has(id)) {
+    if (online.size >= MAX_ONLINE) return [503];
+    let n = 0; for (const p of online.values()) if (p.ip === ip) n++;
+    if (n >= MAX_ONLINE_PER_IP) return [429];
+  }
+  const status = STATUSES.has(d.status) ? d.status : 'menu';
+  online.set(id, { name: cleanText(d.name, 16) || 'Guest', status, ip, at: Date.now() });
+  const players = [];
+  for (const [pid, p] of online) {
+    if (players.length >= MAX_SHOWN) break;
+    players.push({ name: p.name, status: p.status, you: pid === id });
+  }
+  return [200, { players, total: online.size }];
 }
 
 // ---------- TURN relay logins (Cloudflare) ----------
@@ -197,6 +230,13 @@ http.createServer(async (req, res) => {
       const d = await readJSON(req);   // sendBeacon posts as text/plain, so don't insist on a content type
       if (!d || typeof d !== 'object') return reply(res, 400);
       return reply(res, path === '/api/games' ? register(d, ip) : unregister(d));
+    }
+    if (req.method === 'POST' && (path === '/api/online' || path === '/api/online/leave')) {
+      const d = await readJSON(req);
+      if (!d || typeof d !== 'object') return reply(res, 400);
+      if (path === '/api/online/leave') { online.delete(String(d.id || '')); return reply(res, 200); }
+      const [status, body] = heartbeat(d, ip);
+      return reply(res, status, body);
     }
     reply(res, 404);
   } catch (e) {
