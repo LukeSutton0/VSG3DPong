@@ -38,7 +38,7 @@ jobs:
         run: node --check server/pong-api.js
 
       - name: Copy the game
-        run: install -m 644 pong.html "$WEB_FILE"
+        run: cp pong.html "$WEB_FILE"   # overwrite in place: only needs write access to the file, not the folder
 
       - name: Copy the API server
         id: api
@@ -47,7 +47,7 @@ jobs:
             echo "API unchanged, no restart needed."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
-            install -m 644 server/pong-api.js "$API_FILE"
+            cp server/pong-api.js "$API_FILE"
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
